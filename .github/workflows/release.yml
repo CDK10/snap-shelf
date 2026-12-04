@@ -1,0 +1,40 @@
+name: Release
+
+# Push a tag like v1.1.0 → builds the self-contained zip and publishes a GitHub release.
+# Run it by hand (Actions → Release → Run workflow) to build the zip as an artifact only, without releasing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '' }
+          ./scripts/package-release.ps1 -Version $v
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshelf-win-x64
+          path: artifacts/*.zip
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = Get-ChildItem artifacts/*.zip | Select-Object -First 1
+          gh release create $env:GITHUB_REF_NAME $zip.FullName --title "SnapShelf $env:GITHUB_REF_NAME" --notes-file artifacts/release-notes.md

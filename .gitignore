@@ -2,5 +2,6 @@ bin/
 obj/
 dist/
 release/
+artifacts/
 *.user
 .vs/

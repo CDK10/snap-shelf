@@ -162,18 +162,15 @@ C:\Tools\SnapShelf\
 ย้ายทั้งโฟลเดอร์ไปที่ไหน ภาพกับค่าตั้งก็ตามไปด้วย (ถ้าติ๊ก "Start with Windows" ไว้ ให้ติ๊กใหม่หลังย้าย)
 ถ้าโฟลเดอร์ของ .exe เขียนไม่ได้ (เช่น Program Files) จะเก็บที่ `%LOCALAPPDATA%\SnapShelf\` แทน
 
-## Build
+## สำหรับนักพัฒนา
 
 ต้องมี .NET 8 SDK
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
+dotnet build SnapShelf.sln -c Release      # build
+./scripts/deploy-local.ps1                 # build + ติดตั้งที่ C:\Tools\SnapShelf + เปิดใหม่
+./scripts/package-release.ps1              # ทำ zip แบบเดียวกับ release ไว้ที่ artifacts\
 ```
 
-ได้ `dist\SnapShelf.exe` ไฟล์เดียว (ปิดโปรแกรมที่รันอยู่ก่อน build แล้วก๊อปไปทับ `C:\Tools\SnapShelf\SnapShelf.exe`) (เครื่องที่จะรันต้องมี .NET 8 Desktop Runtime)
-
-แบบที่ใช้ทำ release (ไม่ต้องลง .NET):
-
-```powershell
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o release
-```
+- โครงสร้างโปรเจกต์และหน้าที่ของแต่ละไฟล์: [docs/development.md](docs/development.md)
+- ออกเวอร์ชันใหม่ (push tag `vX.Y.Z` แล้ว GitHub Actions ทำ release ให้): [docs/releasing.md](docs/releasing.md)
