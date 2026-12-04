@@ -12,6 +12,8 @@
     <AssemblyName>SnapShelf</AssemblyName>
     <RootNamespace>SnapShelf</RootNamespace>
     <Version>1.0.0</Version>
+    <!-- keep the build machine's folder (and user name) out of the binary -->
+    <PathMap>$(MSBuildProjectDirectory)=/_/SnapShelf/</PathMap>
     <NoWarn>$(NoWarn);SYSLIB1054;CA1416;WFO1000</NoWarn>
   </PropertyGroup>
 
