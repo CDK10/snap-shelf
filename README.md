@@ -4,7 +4,7 @@
 
 ## ดาวน์โหลด / ติดตั้ง
 
-1. ไปที่ [Releases](https://github.com/CDK10/SnapShelf/releases/latest) แล้วโหลด `SnapShelf-vX.Y.Z-win-x64.zip`
+1. ไปที่ [Releases](https://github.com/CDK10/snap-shelf/releases/latest) แล้วโหลด `SnapShelf-vX.Y.Z-win-x64.zip`
 2. แตก zip ไว้ในโฟลเดอร์ที่เขียนไฟล์ได้ เช่น `C:\Tools\SnapShelf\` (ภาพและค่าตั้งจะเก็บข้าง .exe)
 3. ดับเบิลคลิก `SnapShelf.exe` → ไอคอนขึ้นที่ถาดมุมขวาล่าง กด `Ctrl+Shift+S` เพื่อแคป
    (ถ้า Windows SmartScreen เตือน ให้กด **More info → Run anyway** เพราะ exe ไม่ได้เซ็นชื่อ)
