@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Windows 10 SDK projection: needed for Windows.Media.Ocr -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>SnapShelf</AssemblyName>
+    <RootNamespace>SnapShelf</RootNamespace>
+    <Version>1.0.0</Version>
+    <NoWarn>$(NoWarn);SYSLIB1054;CA1416;WFO1000</NoWarn>
+  </PropertyGroup>
+
+</Project>
