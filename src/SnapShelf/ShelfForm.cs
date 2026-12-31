@@ -12,7 +12,7 @@ namespace SnapShelf;
 sealed class ShelfForm : Form
 {
     const string GUp = "", GDown = "", GHistory = "", GLeft = "", GRight = "",
-                 GCheck = "", GEdit = "";
+                 GCheck = "", GEdit = Gfx.EditGlyph;
     const int VisibleThumbs = 4;
 
     static readonly Color Bg = Color.FromArgb(28, 28, 32), Tile = Color.FromArgb(44, 44, 50), Well = Color.FromArgb(17, 17, 20),
@@ -39,6 +39,10 @@ sealed class ShelfForm : Form
     // After a capture: pop the full shelf open for 5 s, then tuck it back (unless the mouse takes over).
     readonly System.Windows.Forms.Timer peekTimer = new() { Interval = 5_000 };
     bool busy;   // context menu open / dragging a capture out
+    // Mouse resting on the preview: show the capture large beside the shelf.
+    readonly System.Windows.Forms.Timer bigTimer = new() { Interval = 350 };
+    readonly PreviewPopup big = new();
+    string bigPath;   // what the large view shows, null = closed
     readonly System.Windows.Forms.Timer topTimer = new() { Interval = 2000 };
     Font iconFont, textFont, boldFont, smallFont;
 
@@ -72,6 +76,8 @@ sealed class ShelfForm : Form
             if (busy || moving || Bounds.Contains(Cursor.Position)) { KickIdle(); return; }   // in use: normal auto-hide
             SetCollapsed(true);
         };
+        _ = big.Handle;   // must exist before its loader can call back
+        bigTimer.Tick += (_, _) => { bigTimer.Stop(); if (hover == "preview" && !busy && MouseButtons == MouseButtons.None) ShowBig(); };
         Store.Changed += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke(Reload); };
         MakeFonts();
         Reload();
@@ -233,8 +239,32 @@ sealed class ShelfForm : Form
             Bounds = new Rectangle(x, Clamp(ty, wa.Top, wa.Bottom - h), w, h);
         }
         else Bounds = new Rectangle(ex, ey, ew, eh);
+        if (bigPath != null && (collapsed || Current == null)) HideBig();
+        else if (bigPath != null && bigPath != Current) ShowBig();   // wheel / ▲▼ while it is open
         if (IsHandleCreated) Native.KeepOnTop(Handle);
         Invalidate();
+    }
+
+    // ---------- large view ----------
+
+    void ShowBig()
+    {
+        if (collapsed || !Visible || Current == null) return;
+        bigPath = Current;
+        big.Popup(bigPath, Bounds, previewRect.Size);
+    }
+
+    void HideBig()
+    {
+        bigTimer.Stop();
+        bigPath = null;
+        big.Dismiss();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) HideBig();   // also keeps it out of our own captures
     }
 
     // ---------- moving the shelf ----------
@@ -516,6 +546,8 @@ sealed class ShelfForm : Form
         if (h != hover)
         {
             hover = h;   // no hover tooltips (kept the shelf clean)
+            HideBig();
+            if (h == "preview") bigTimer.Start();
             Invalidate();
         }
     }
@@ -525,12 +557,14 @@ sealed class ShelfForm : Form
         base.OnMouseLeave(e);
         KickIdle();   // 10 s from when the mouse left
         hover = null;
+        HideBig();
         Invalidate();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        HideBig();
         var h = HitTest(e.Location);
         if (e.Button == MouseButtons.Left)
         {
@@ -672,7 +706,7 @@ sealed class ShelfForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { flashTimer.Dispose(); peekTimer.Dispose();iconFont?.Dispose(); textFont?.Dispose(); boldFont?.Dispose(); smallFont?.Dispose(); }
+        if (disposing) { flashTimer.Dispose(); peekTimer.Dispose(); bigTimer.Dispose(); big.Dispose(); iconFont?.Dispose(); textFont?.Dispose(); boldFont?.Dispose(); smallFont?.Dispose(); }
         base.Dispose(disposing);
     }
 }

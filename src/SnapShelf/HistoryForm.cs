@@ -10,7 +10,7 @@ sealed class HistoryForm : Form
     static readonly CultureInfo En = CultureInfo.InvariantCulture;
     const string Placeholder = "__placeholder";
 
-    readonly ListView lv = new();
+    readonly HistoryList lv = new();
     readonly ImageList il = new();
     readonly ToolStripStatusLabel status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly Dictionary<string, ListViewItem> map = new(StringComparer.OrdinalIgnoreCase);
@@ -53,7 +53,8 @@ sealed class HistoryForm : Form
         lv.ShowItemToolTips = true;
         lv.BorderStyle = BorderStyle.None;
         lv.ItemDrag += (_, _) => { var sel = Selected(); if (sel.Count > 0) lv.DoDragDrop(Clip.FileData(sel), DragDropEffects.Copy); };
-        lv.DoubleClick += (_, _) => EditSelected();
+        lv.DoubleClick += (_, _) => OpenSelected();
+        lv.EditClicked += it => edit((string)it.Tag);
         lv.SelectedIndexChanged += (_, _) => UpdateStatus();
         lv.MouseUp += (_, e) =>
         {
@@ -260,7 +261,7 @@ sealed class HistoryForm : Form
         if (statusReset.Enabled) return;
         int n = lv.SelectedItems.Count;
         status.Text = n == 0
-            ? $"{lv.Items.Count} captures  ·  Ctrl/Shift+click to select several, then drag them into a chat or email  ·  {Store.Root}"
+            ? $"{lv.Items.Count} captures  ·  Double-click to open  ·  Pencil to annotate  ·  Ctrl/Shift+click to select several, then drag them into a chat or email  ·  {Store.Root}"
             : $"{n} selected  ·  Ctrl+C copy{(n > 1 ? " (as files)" : " image")}  ·  Ctrl+Shift+C copy as files  ·  Del delete  ·  drag out to share";
     }
 
@@ -297,10 +298,12 @@ sealed class HistoryForm : Form
         if (sel.Count > 0) edit(sel[0]);
     }
 
+    /// <summary>Open in the Windows default image viewer (Photos, unless changed).</summary>
     void OpenSelected()
     {
         foreach (var p in Selected().Take(5))
-            try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); } catch { }
+            try { Process.Start(new ProcessStartInfo(p) { UseShellExecute = true }); }
+            catch (Exception ex) { Notice("Could not open: " + ex.Message); }
     }
 
     void ShowInFolder()
@@ -330,7 +333,13 @@ sealed class HistoryForm : Form
     {
         int n = lv.SelectedItems.Count;
         var m = new ContextMenuStrip { Font = Font };
-        if (n == 1) { var e1 = m.Items.Add("Annotate (box / arrow / text / blur)", null, (_, _) => EditSelected()); e1.Font = new Font(Font, FontStyle.Bold); m.Items.Add(new ToolStripSeparator()); }
+        if (n == 1)
+        {
+            var open = m.Items.Add("Open", null, (_, _) => OpenSelected());   // bold = what a double click does
+            open.Font = new Font(Font, FontStyle.Bold);
+            m.Items.Add("Annotate (box / arrow / text / blur)", null, (_, _) => EditSelected());
+            m.Items.Add(new ToolStripSeparator());
+        }
         if (n >= 2)
         {
             var c1 = m.Items.Add($"Combine {n} side by side", null, (_, _) => combine(Selected(), true));
@@ -341,7 +350,7 @@ sealed class HistoryForm : Form
         m.Items.Add(n == 1 ? "Copy image" : $"Copy {n} files", null, (_, _) => CopySmart());
         if (n == 1) m.Items.Add("Copy as file", null, (_, _) => CopyAsFiles());
         if (n == 1) m.Items.Add("Copy text (OCR)", null, (_, _) => ocr(Selected()[0]));
-        m.Items.Add("Open", null, (_, _) => OpenSelected());
+        if (n >= 2) m.Items.Add("Open", null, (_, _) => OpenSelected());
         m.Items.Add("Show in folder", null, (_, _) => ShowInFolder());
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add(n == 1 ? "Delete" : $"Delete {n} captures", null, (_, _) => DeleteSelected());

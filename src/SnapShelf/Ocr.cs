@@ -25,7 +25,8 @@ static class Ocr
     public static async Task<string> ReadAsync(string path)
     {
         using var src = Image.FromStream(new MemoryStream(File.ReadAllBytes(path)));
-        using var bmp = new Bitmap(src);
+        // the OCR settings below are tuned for screen-sized text, so 2× captures go back to 1× first
+        using var bmp = Upscale.ScaleOf(src) == 2 ? Prepare((Bitmap)src, 0.5f) : new Bitmap(src);
         return await ReadAsync(bmp);
     }
 

@@ -41,11 +41,14 @@ src/SnapShelf/
   Program.cs                entry point; --edit <img> and --ocr <img> command-line modes
   AppCore.cs                tray icon + menu, global hotkeys, clipboard watcher, auto-delete timer
   Core.cs                   Settings (settings.json), Store (captures folder), Thumbs, drawing helpers
+  Upscale.cs                saves captures at 2× (bicubic + sharpen); 2× files are recognised by their 191 dpi tag
   CaptureOverlay.cs         frozen full-screen overlay to drag a region
   ScrollCapture.cs          scrolling-capture session, frame and toolbar
   ScrollStitcher.cs         stitches scrolled frames into one tall image
   ShelfForm.cs              the side shelf of recent captures
+  PreviewPopup.cs           large view beside the shelf while the mouse rests on the preview
   HistoryForm.cs            all captures grouped by day (thumbnails decoded in parallel, cached)
+  HistoryList.cs            its thumbnail list, with the pencil button on every picture
   EditorForm.cs             annotate: box / arrow / text / step / blur, zoom + hand tool
   Ocr.cs                    Tesseract (tha+eng) and Windows OCR, dark-mode preprocessing, result window
   Hotkeys.cs, HotkeyForm.cs configurable global shortcuts and their settings window

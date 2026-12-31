@@ -10,6 +10,7 @@ sealed class SettingsForm : Form
     readonly Label preview = new() { AutoSize = true, ForeColor = Color.FromArgb(90, 90, 100) };
     readonly CheckBox copy = new() { Text = "Copy to clipboard after capture", AutoSize = true };
     readonly CheckBox edit = new() { Text = "Open the editor after capture", AutoSize = true };
+    readonly CheckBox twice = new() { Text = "Save captures at 2× size (clearer text when enlarged, bigger files)", AutoSize = true };
     readonly CheckBox watch = new() { Text = "Keep images copied by other tools (e.g. Win+Shift+S)", AutoSize = true };
     readonly CheckBox right = new() { Text = "Dock the shelf on the right", AutoSize = true };
     readonly CheckBox startup = new() { Text = "Start with Windows", AutoSize = true };
@@ -67,8 +68,10 @@ sealed class SettingsForm : Form
         Add(Head("After a capture"), 16);
         copy.Checked = s.CopyOnCapture;
         edit.Checked = s.EditAfterCapture;
+        twice.Checked = s.Save2x;
         Add(copy, 4);
         Add(edit);
+        Add(twice);
 
         // --- general ---
         Add(Head("General"), 16);
@@ -140,6 +143,7 @@ sealed class SettingsForm : Form
         s.KeepDays = keep;
         s.CopyOnCapture = copy.Checked;
         s.EditAfterCapture = edit.Checked;
+        s.Save2x = twice.Checked;
         s.WatchClipboard = watch.Checked;
         s.RightSide = right.Checked;
         s.OcrEngine = ocrWin.Checked ? "windows" : "tesseract";

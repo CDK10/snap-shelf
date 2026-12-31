@@ -320,7 +320,7 @@ sealed class AppCore : ApplicationContext
     public void CaptureRegion()
     {
         var result = PickArea(true);
-        if (result != null) using (result) AddCapture(result, true);
+        if (result != null) AddCapture(result, true);
     }
 
     // ---------- OCR ----------
@@ -359,7 +359,7 @@ sealed class AppCore : ApplicationContext
             capturing = false;
             if (shelfWas) shelf.ShowShelf();
         }
-        using (result) AddCapture(result, true);
+        AddCapture(result, true);
     }
 
     ScrollSession scroll;
@@ -416,7 +416,7 @@ sealed class AppCore : ApplicationContext
             Native.UnregisterHotKey(msg.Handle, HotkeyScrollDone);
             scroll = null;
             Restore();
-            if (result != null) using (result) AddCapture(result, true);
+            if (result != null) AddCapture(result, true);
         };
         scroll.Start();
     }
@@ -453,24 +453,57 @@ sealed class AppCore : ApplicationContext
             capturing = false;
             if (shelfWas) shelf.ShowShelf();
         }
-        using (result) AddCapture(result, true);
+        AddCapture(result, true);
     }
 
+    Task saving = Task.CompletedTask;   // 2× captures are enlarged and saved one after the other, off the UI thread
+
+    /// <summary>Save a new capture, copy it and show it on the shelf. Takes over (disposes) the bitmap.</summary>
     void AddCapture(Bitmap bmp, bool ours)
     {
-        string path;
-        try
+        if (!ours || !S.Save2x || !Upscale.Fits(bmp.Size))
         {
-            lastHash = Store.Hash(bmp);
-            path = Store.Save(bmp);
-        }
-        catch (Exception ex)
-        {
-            Program.Log(ex);
-            tray.ShowBalloonTip(4000, "SnapShelf", "Could not save capture: " + ex.Message, ToolTipIcon.Error);
+            string saved;
+            try
+            {
+                using (bmp)
+                {
+                    lastHash = Store.Hash(bmp);
+                    saved = Store.Save(bmp);
+                }
+            }
+            catch (Exception ex) { SaveFailed(ex); return; }
+            OnSaved(saved, ours);
             return;
         }
 
+        saving = saving.ContinueWith(_ =>
+        {
+            try
+            {
+                using (bmp)
+                using (var big = Upscale.Twice(bmp))
+                {
+                    var hash = Store.Hash(big);
+                    var path = Store.Save(big);
+                    Later(() => { lastHash = hash; OnSaved(path, true); });
+                }
+            }
+            catch (Exception ex)
+            {
+                try { Later(() => SaveFailed(ex)); } catch { Program.Log(ex); }   // shelf already gone: exiting
+            }
+        }, TaskScheduler.Default);
+    }
+
+    void SaveFailed(Exception ex)
+    {
+        Program.Log(ex);
+        tray.ShowBalloonTip(4000, "SnapShelf", "Could not save capture: " + ex.Message, ToolTipIcon.Error);
+    }
+
+    void OnSaved(string path, bool ours)
+    {
         bool copied = false;
         if (ours && S.CopyOnCapture)
         {
@@ -522,10 +555,9 @@ sealed class AppCore : ApplicationContext
                 img = d.GetData(DataFormats.Bitmap) as Image;
             if (img == null) return;
 
-            using var bmp = new Bitmap(img);
+            var bmp = new Bitmap(img);
             img.Dispose();
-            if (bmp.Width < 8 || bmp.Height < 8) return;
-            if (Store.Hash(bmp) == lastHash) return;
+            if (bmp.Width < 8 || bmp.Height < 8 || Store.Hash(bmp) == lastHash) { bmp.Dispose(); return; }
             AddCapture(bmp, false);
         }
         catch (Exception ex) { Program.Log(ex); }
@@ -572,6 +604,7 @@ sealed class AppCore : ApplicationContext
         tray.Dispose();
         msg.DestroyHandle();
         S.Save();
+        saving.Wait(5000);   // a capture taken just before Exit is still being written
         ExitThread();
     }
 

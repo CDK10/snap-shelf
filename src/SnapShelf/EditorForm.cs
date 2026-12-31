@@ -232,9 +232,10 @@ sealed class EditorForm : Form
 
     readonly Action<string> onSaved;
     readonly Bitmap baseImg;
+    readonly int imgScale;     // 2 = a capture saved at 2× (Upscale), 1 = any other image
     Bitmap composite, view;    // view = composite scaled down (only when zoomed out; ≥ 100 % is drawn straight from composite)
     float scale = 1;           // screen px per image px right now
-    float fitScale = 1;        // scale that fits the window (≤ 1); sizes of new boxes / text follow this, not the zoom
+    float fitScale = 1;        // scale that fits the window (≤ 1, ≤ ½ for a 2× image); sizes of new boxes / text follow this, not the zoom
     float? zoom;               // null = fit to window
     int viewW, viewH;
     Point org;                 // where the image's top-left is on the canvas (moves when panning)
@@ -272,6 +273,7 @@ sealed class EditorForm : Form
         this.onSaved = onSaved;
         using (var src = Image.FromStream(new MemoryStream(File.ReadAllBytes(path))))
         {
+            imgScale = Upscale.ScaleOf(src);
             baseImg = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
             using var g = Graphics.FromImage(baseImg);
             g.Clear(Color.White);
@@ -594,6 +596,7 @@ sealed class EditorForm : Form
             Setup(g);
             foreach (var s in shapes) if (s != hidden) s.Draw(g, composite);
         }
+        if (imgScale == 2) composite.SetResolution(Upscale.Dpi, Upscale.Dpi);   // after drawing: GDI+ scales by dpi
         RebuildView();
     }
 
@@ -614,7 +617,8 @@ sealed class EditorForm : Form
         if (composite == null || canvas.ClientSize.Width < 10 || canvas.ClientSize.Height < 10) return;
         int m = Margin16;
         var cs = canvas.ClientSize;
-        fitScale = Math.Min(1f, Math.Min((float)(cs.Width - 2 * m) / composite.Width, (float)(cs.Height - 2 * m) / composite.Height));
+        // never larger than it was on screen; this also makes marks (and blur blocks) 2× as big on a 2× image
+        fitScale = Math.Min(1f / imgScale, Math.Min((float)(cs.Width - 2 * m) / composite.Width, (float)(cs.Height - 2 * m) / composite.Height));
         if (fitScale <= 0) fitScale = 0.01f;
         scale = zoom ?? fitScale;
         viewW = Math.Max(1, (int)Math.Round(composite.Width * scale));
@@ -705,15 +709,19 @@ sealed class EditorForm : Form
         if (view != null) g.DrawImageUnscaled(view, org);
         else
         {
-            // 100 % and up: draw only the visible part, pixels kept sharp (no smoothing when enlarged)
+            // 100 % and up: draw only the visible part. Enlarged a little = smooth (150 % with hard pixels makes strokes
+            // unevenly thick and jagged); enlarged a lot = hard pixels, to inspect them. 100 % is an exact copy.
             var dest = Rectangle.Intersect(new Rectangle(org, new Size(viewW, viewH)), canvas.ClientRectangle);
             if (!dest.IsEmpty)
             {
                 var src = new RectangleF((dest.X - org.X) / scale, (dest.Y - org.Y) / scale, dest.Width / scale, dest.Height / scale);
                 var (im, pm) = (g.InterpolationMode, g.PixelOffsetMode);
-                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                bool smooth = scale > 1.001f && scale < 4f * imgScale;
+                g.InterpolationMode = smooth ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor;
                 g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(composite, dest, src, GraphicsUnit.Pixel);
+                using var ia = new ImageAttributes();
+                ia.SetWrapMode(WrapMode.TileFlipXY);   // no dark line along the image's edge
+                g.DrawImage(composite, dest, src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel, ia);
                 (g.InterpolationMode, g.PixelOffsetMode) = (im, pm);
             }
         }

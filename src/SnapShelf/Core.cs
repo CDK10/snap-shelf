@@ -14,6 +14,7 @@ sealed class Settings
     public bool WatchClipboard { get; set; } = true;   // also keep images copied by Win+Shift+S etc.
     public bool CopyOnCapture { get; set; } = true;    // our own captures go straight to the clipboard
     public bool EditAfterCapture { get; set; }         // open the mark-up editor right after Ctrl+Shift+S
+    public bool Save2x { get; set; } = true;           // our own captures are saved enlarged 2× (Upscale)
     public bool RightSide { get; set; }
     public int? PosX { get; set; }                     // custom shelf position (top-left), null = docked at the edge
     public int? PosY { get; set; }
@@ -109,12 +110,18 @@ static class Store
         return path;
     }
 
+    static readonly object saveLock = new();
+
     public static string Save(Image img)
     {
         var dir = Path.Combine(Root, DateTime.Now.ToString("yyyy-MM-dd", Inv));
         Directory.CreateDirectory(dir);
-        var path = NextPath(dir);
-        img.Save(path, ImageFormat.Png);
+        string path;
+        lock (saveLock)   // captures are saved from a worker thread, editor / combined images from the UI thread
+        {
+            path = NextPath(dir);
+            img.Save(path, ImageFormat.Png);
+        }
         Changed?.Invoke();
         return path;
     }
@@ -240,17 +247,17 @@ static class Thumbs
             if (!keep.Contains(key[..key.LastIndexOf('|')])) { cache[key].Dispose(); cache.Remove(key); }
     }
 
-    static readonly Dictionary<string, (Size Dim, long Bytes)> info = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, (Size Dim, long Bytes, int Scale)> info = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Pixel size + file size (cached; reads only the image header).</summary>
-    public static (Size Dim, long Bytes)? Info(string path)
+    /// <summary>Pixel size, file size and 1× / 2× (cached; reads only the image header).</summary>
+    public static (Size Dim, long Bytes, int Scale)? Info(string path)
     {
         if (info.TryGetValue(path, out var v)) return v;
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var img = Image.FromStream(fs, false, false);
-            v = (img.Size, fs.Length);
+            v = (img.Size, fs.Length, Upscale.ScaleOf(img));
             info[path] = v;
             return v;
         }
@@ -266,20 +273,28 @@ static class Thumbs
     static void ForgetThumbs(string path) =>
         Keep(cache.Keys.Select(k => k[..k.LastIndexOf('|')]).Where(p => !string.Equals(p, path, StringComparison.OrdinalIgnoreCase)).ToList());
 
+    /// <summary>Where a picture of this size sits inside a padded w×h thumbnail.</summary>
+    public static Rectangle PaddedRect(Size src, int w, int h)
+    {
+        double sc = Math.Min(1.0, Math.Min((double)w / src.Width, (double)h / src.Height));
+        int tw = Math.Max(1, (int)Math.Round(src.Width * sc)), th = Math.Max(1, (int)Math.Round(src.Height * sc));
+        return new Rectangle((w - tw) / 2, (h - th) / 2, tw, th);
+    }
+
     /// <param name="padded">true = exact w×h canvas with the image centred (for ImageList)</param>
     public static Bitmap Make(string path, int w, int h, bool padded)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var src = Image.FromStream(fs, false, false);
-        double sc = Math.Min(1.0, Math.Min((double)w / src.Width, (double)h / src.Height));
-        int tw = Math.Max(1, (int)Math.Round(src.Width * sc)), th = Math.Max(1, (int)Math.Round(src.Height * sc));
+        var fit = PaddedRect(src.Size, w, h);
+        int tw = fit.Width, th = fit.Height;
 
         var bmp = padded ? new Bitmap(w, h, PixelFormat.Format32bppArgb) : new Bitmap(tw, th, PixelFormat.Format32bppPArgb);
         using var g = Graphics.FromImage(bmp);
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.CompositingQuality = CompositingQuality.HighQuality;
-        var dest = padded ? new Rectangle((w - tw) / 2, (h - th) / 2, tw, th) : new Rectangle(0, 0, tw, th);
+        var dest = padded ? fit : new Rectangle(0, 0, tw, th);
         using var ia = new ImageAttributes();
         ia.SetWrapMode(WrapMode.TileFlipXY);
         g.DrawImage(src, dest, 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia);
@@ -296,13 +311,27 @@ static class Compose
     public static Bitmap Combine(IList<string> paths, bool sideBySide)
     {
         var imgs = new List<Bitmap>();
+        var scales = new List<int>();
         try
         {
             foreach (var p in paths)
                 using (var src = Image.FromStream(new MemoryStream(File.ReadAllBytes(p))))
+                {
                     imgs.Add(new Bitmap(src));
+                    scales.Add(Upscale.ScaleOf(src));
+                }
 
-            const int pad = 16, gap = 16;
+            // 1× and 2× captures together: bring the 1× ones up, so the same thing has the same size in both
+            int scale = scales.Max();
+            for (int i = 0; i < imgs.Count; i++)
+                if (scales[i] < scale && Upscale.Fits(imgs[i].Size))
+                {
+                    var small = imgs[i];
+                    imgs[i] = Upscale.Twice(small);
+                    small.Dispose();
+                }
+
+            int pad = 16 * scale, gap = 16 * scale;
             int n = imgs.Count;
             int w = sideBySide ? imgs.Sum(i => i.Width) + gap * (n - 1) + pad * 2 : imgs.Max(i => i.Width) + pad * 2;
             int h = sideBySide ? imgs.Max(i => i.Height) + pad * 2 : imgs.Sum(i => i.Height) + gap * (n - 1) + pad * 2;
@@ -321,6 +350,7 @@ static class Compose
                 g.DrawRectangle(border, dx - 1, dy - 1, img.Width + 1, img.Height + 1);
                 if (sideBySide) x += img.Width + gap; else y += img.Height + gap;
             }
+            if (scale == 2) outB.SetResolution(Upscale.Dpi, Upscale.Dpi);
             return outB;
         }
         finally { foreach (var i in imgs) i.Dispose(); }
@@ -449,6 +479,8 @@ static class Gfx
         FontFamily.Families.Any(f => f.Name == "Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
     public static readonly string UiFont =
         FontFamily.Families.Any(f => f.Name == "Segoe UI") ? "Segoe UI" : "Tahoma"; // GDI font-links Thai automatically
+
+    public const string EditGlyph = "\uE70F";   // pencil, in IconFont
 
     public static GraphicsPath Round(RectangleF r, float rad)
     {
